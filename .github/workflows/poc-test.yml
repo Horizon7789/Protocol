@@ -42,6 +42,23 @@ jobs:
           PROTO_IMPL: 1 # selects the P1 implementation; without this the
                          # describeP1 guard in the PoC skips the whole suite
 
+      - name: Verify mainnet RPC secret
+        env:
+          RESERVE_RPC_URL: ${{ secrets.RESERVE_RPC_URL }}
+        run: |
+          if [ -z "$RESERVE_RPC_URL" ]; then
+            echo "::error::RESERVE_RPC_URL repository secret is missing"
+            exit 1
+          fi
+
+      - name: Run mainnet-fork PoC
+        run: yarn hardhat test test/PoC-RSR-Extraction-Fork.test.ts
+        env:
+          NODE_OPTIONS: '--max-old-space-size=8192'
+          PROTO_IMPL: 1
+          RESERVE_RPC_URL: ${{ secrets.RESERVE_RPC_URL }}
+          MAINNET_RPC_URL: ${{ secrets.RESERVE_RPC_URL }}
+
       # If the run fails on a step unrelated to the attack logic itself
       # (missing fixture export, a renamed helper, etc.), the compiled
       # artifacts/logs below are the fastest way to see what Hardhat

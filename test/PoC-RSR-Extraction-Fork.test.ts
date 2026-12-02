@@ -181,7 +181,7 @@ describe('[FORK] PoC: malicious RToken owner extracts staker RSR on mainnet fork
     )
 
     assetRegistry = <TestIAssetRegistry>(
-      await ethers.getContractAt('TestIAssetRegistry', await main.assetRegistry())
+      await ethers.getContractAt('IAssetRegistry', await main.assetRegistry())
     )
     backingManager = <TestIBackingManager>(
       await ethers.getContractAt('TestIBackingManager', await main.backingManager())

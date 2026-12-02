@@ -72,7 +72,11 @@ describeP1('PoC: malicious RToken owner extracts staker RSR #slow', () => {
   const ISSUE_AMOUNT = fp('1000000') // 1,000,000 RTKN backed 1:1 by goodToken
 
   beforeEach(async () => {
-    ;[, owner, staker, attacker] = await ethers.getSigners()
+    // `defaultFixture` internally does `const owner = signers[0]` and grants
+    // OWNER on that exact account -- so we must bind to signers[0] here too,
+    // not skip it, or every governance-gated call below reverts with
+    // "governance only".
+    ;[owner, staker, attacker] = await ethers.getSigners()
 
     const fixture = await loadFixture(defaultFixture)
     rsr = fixture.rsr

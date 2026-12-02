@@ -182,6 +182,15 @@ describeP1('PoC: malicious RToken owner extracts staker RSR #slow', () => {
     // Basket switches away from the defaulted collateral to the backup
     await basketHandler.refreshBasket()
 
+    // basketHandler.isReady() requires status()==SOUND *and* `warmupPeriod`
+    // elapsed since lastStatusTimestamp -- which only updates when
+    // trackStatus() runs (called inside assetRegistry.refresh()). Mirrors
+    // the pattern used elsewhere in this suite (fixtures.ts ~L728).
+    await assetRegistry.refresh()
+    await ethers.provider.send('evm_increaseTime', [61]) // warmupPeriod = 60s in defaultFixture
+    await ethers.provider.send('evm_mine', [])
+    expect(await basketHandler.isReady()).to.equal(true)
+
     // === Step 7: BackingManager tries to recollateralize, seizing RSR ===
     const TradeKindDutch = 0 // TradeKind.DUTCH_AUCTION (IBroker.sol: DUTCH_AUCTION=0, BATCH_AUCTION=1)
     await backingManager.rebalance(TradeKindDutch)
@@ -197,7 +206,10 @@ describeP1('PoC: malicious RToken owner extracts staker RSR #slow', () => {
     // === Step 8: attacker waits for the Dutch auction to decay, then bids ===
     // Mint just enough evilToken (economically worthless, freely mintable) to
     // cover whatever bidAmount() demands at this price point, and win the RSR.
-    await ethers.provider.send('evm_increaseTime', [1800]) // let price decay partway
+    // dutchAuctionLength = 1800s in this fixture; land comfortably inside the
+    // auction window (in the last-5% constant "worstPrice" segment) rather
+    // than right at the 1800s boundary, to avoid a flaky "auction over".
+    await ethers.provider.send('evm_increaseTime', [1750])
     await ethers.provider.send('evm_mine', [])
 
     const amountIn = await trade.bidAmount(await ethers.provider

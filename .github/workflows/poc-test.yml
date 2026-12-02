@@ -1,0 +1,54 @@
+name: RSR Extraction PoC
+
+# Runs only the PoC test, on GitHub's x86_64 ubuntu-latest runners --
+# sidesteps the arm64 solc-WASM crash entirely, since no emulation or
+# WASM fallback is involved there.
+#
+# Trigger it either by pushing to a branch matching poc/** or manually
+# from the Actions tab (workflow_dispatch).
+on:
+  push:
+    branches:
+      - 'poc/**'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  poc-test:
+    name: 'RSR Extraction PoC'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-node@v3
+        with:
+          node-version: 18.x
+          cache: 'yarn'
+
+      # Matches the repo's own CI (.github/workflows/tests.yml):
+      # --immutable requires yarn.lock to be committed and unchanged.
+      - run: yarn install --immutable
+
+      - name: Run PoC
+        run: yarn hardhat test test/PoC-RSR-Extraction.test.ts
+        env:
+          NODE_OPTIONS: '--max-old-space-size=8192'
+
+      # If the run fails on a step unrelated to the attack logic itself
+      # (missing fixture export, a renamed helper, etc.), the compiled
+      # artifacts/logs below are the fastest way to see what Hardhat
+      # actually produced before paraphrasing it back here.
+      - name: Upload Hardhat artifacts on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hardhat-artifacts
+          path: |
+            artifacts/
+            cache/
+          retention-days: 3

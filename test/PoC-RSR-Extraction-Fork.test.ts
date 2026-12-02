@@ -8,7 +8,7 @@ import { whileImpersonating } from '#/utils/impersonation'
 import { IConfig, IImplementations } from '#/common/configuration'
 import { bn, fp } from '#/common/numbers'
 import { CollateralStatus, ZERO_ADDRESS } from '#/common/constants'
-import forkBlockNumber from './fork-block-numbers'
+import forkBlockNumber from './integration/fork-block-numbers'
 import {
   ERC20Mock,
   EvilCollateral,
@@ -20,7 +20,7 @@ import {
   TestIRToken,
   TestIStRSR,
   DutchTrade,
-} from '../../typechain'
+} from '../typechain'
 
 /**
  * MAINNET FORK POC

@@ -9,6 +9,7 @@ name: RSR Extraction PoC
 on:
   push:
     branches:
+      - 'poc'
       - 'poc/**'
   workflow_dispatch:
 

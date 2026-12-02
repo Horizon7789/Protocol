@@ -8,8 +8,6 @@ import { CollateralStatus, ZERO_ADDRESS } from '../common/constants'
 import {
   ERC20Mock,
   EvilCollateral,
-  FiatCollateral,
-  MockV3Aggregator,
   TestIAssetRegistry,
   TestIBackingManager,
   TestIBasketHandler,
@@ -59,10 +57,17 @@ describeP1('PoC: malicious RToken owner extracts staker RSR #slow', () => {
   let rToken: TestIRToken
   let stRSR: TestIStRSR
 
-  // Original ("good-looking") basket collateral
+  // Original ("good-looking") basket collateral. Per the hypothesis this is
+  // ALSO an attacker-controlled plugin (the attacker both attracts stake
+  // against it *and* later reports its default) -- so, like evilColl, this
+  // is EvilCollateral rather than a real audited plugin. Using a real
+  // FiatCollateral here previously caused two problems: (1) its own honest
+  // peg-check logic requires fighting oracle/timeout mechanics to simulate
+  // default, and (2) even once DISABLED, its price decays slowly toward
+  // zero rather than instantly, so nextTradePair() kept preferring to sell
+  // its still-valuable surplus over ever touching RSR.
   let goodToken: ERC20Mock
-  let goodFeed: MockV3Aggregator
-  let goodColl: FiatCollateral
+  let goodColl: EvilCollateral
 
   // Attacker-controlled backup collateral: a minimal, fully self-reporting
   // ICollateral implementation (see contracts/plugins/mocks/EvilCollateral.sol)
@@ -94,22 +99,17 @@ describeP1('PoC: malicious RToken owner extracts staker RSR #slow', () => {
     const ERC20Factory: ContractFactory = await ethers.getContractFactory('ERC20Mock')
     goodToken = <ERC20Mock>await ERC20Factory.deploy('Good Token', 'GOOD')
 
-    const AggFactory: ContractFactory = await ethers.getContractFactory('MockV3Aggregator')
-    goodFeed = <MockV3Aggregator>await AggFactory.deploy(8, bn('1e8')) // $1.00
-
-    const FiatCollFactory: ContractFactory = await ethers.getContractFactory('FiatCollateral')
-    goodColl = <FiatCollateral>await FiatCollFactory.deploy({
-      priceTimeout: bn('604800'),
-      chainlinkFeed: goodFeed.address,
-      oracleError: fp('0.01'),
-      erc20: goodToken.address,
-      maxTradeVolume: fp('1e6'),
-      oracleTimeout: bn('86400'),
-      targetName: ethers.utils.formatBytes32String('USD'),
-      defaultThreshold: fp('0.05'),
-      delayUntilDefault: bn('86400'),
-    })
-    await goodColl.refresh()
+    const EvilCollFactory: ContractFactory = await ethers.getContractFactory(
+      'EvilCollateral'
+    )
+    goodColl = <EvilCollateral>(
+      await EvilCollFactory.deploy(
+        goodToken.address,
+        ethers.utils.formatBytes32String('USD'),
+        fp('1e6')
+      )
+    )
+    // Starts SOUND, priced at a believable $1 -- set in the constructor.
 
     // Attacker (holding OWNER role on their own instance -- granted by
     // DeployerP1.deploy()) registers + configures their own basket.
@@ -123,10 +123,6 @@ describeP1('PoC: malicious RToken owner extracts staker RSR #slow', () => {
 
     // === Step 2: attacker builds the worthless backup collateral in advance ===
     evilToken = <ERC20Mock>await ERC20Factory.deploy('Evil Backup Token', 'EVIL')
-
-    const EvilCollFactory: ContractFactory = await ethers.getContractFactory(
-      'EvilCollateral'
-    )
     evilColl = <EvilCollateral>(
       await EvilCollFactory.deploy(
         evilToken.address,
@@ -159,15 +155,17 @@ describeP1('PoC: malicious RToken owner extracts staker RSR #slow', () => {
     const attackerRsrBefore: BigNumber = await rsr.balanceOf(attacker.address)
 
     // === Step 5: attacker triggers default of their own primary collateral ===
-    // Crash the oracle feed for `goodToken` outside the peg band.
-    await goodFeed.updateAnswer(bn('0.5e8')) // $0.50, below the 5% default threshold
-    await goodColl.refresh()
-    expect(await goodColl.status()).to.equal(CollateralStatus.IFFY)
-
-    // Wait out delayUntilDefault so the collateral becomes fully DISABLED
-    await ethers.provider.send('evm_increaseTime', [86400 + 1])
-    await ethers.provider.send('evm_mine', [])
-    await goodColl.refresh()
+    // Per the hypothesis, this is the attacker's own plugin "reporting a
+    // default" on command -- not an honest oracle crash. Also zero the
+    // reported price: nextTradePair() skips any surplus asset whose high
+    // price is 0 ("skip over worthless assets"), which is what forces the
+    // recollateralization trade onto RSR instead of the (still large,
+    // physically-held) goodToken pile. A merely-depegged-but-nonzero price
+    // here would make BackingManager dump goodToken for evilToken first and
+    // never touch RSR at all -- which is in fact what happened before this
+    // fix, and is itself a useful finding about the ordering of defenses.
+    await goodColl.setStatus(CollateralStatus.DISABLED)
+    await goodColl.setPrice(0, 0)
     expect(await goodColl.status()).to.equal(CollateralStatus.DISABLED)
 
     // === Step 6: meanwhile, right before the auction, inflate the backup price ===

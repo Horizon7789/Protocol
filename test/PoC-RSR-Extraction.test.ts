@@ -7,6 +7,7 @@ import { bn, fp } from '../common/numbers'
 import { CollateralStatus, ZERO_ADDRESS } from '../common/constants'
 import {
   ERC20Mock,
+  EvilCollateral,
   FiatCollateral,
   MockV3Aggregator,
   TestIAssetRegistry,
@@ -63,10 +64,13 @@ describeP1('PoC: malicious RToken owner extracts staker RSR #slow', () => {
   let goodFeed: MockV3Aggregator
   let goodColl: FiatCollateral
 
-  // Attacker-controlled backup collateral
+  // Attacker-controlled backup collateral: a minimal, fully self-reporting
+  // ICollateral implementation (see contracts/plugins/mocks/EvilCollateral.sol)
+  // standing in for the attacker's own custom plugin -- deliberately NOT a
+  // variant of an audited collateral plugin, since those plugins' own
+  // peg-deviation logic would (correctly) catch an inflated price.
   let evilToken: ERC20Mock
-  let evilFeed: MockV3Aggregator
-  let evilColl: FiatCollateral
+  let evilColl: EvilCollateral
 
   const STAKE_AMOUNT = fp('100000') // 100,000 RSR
   const ISSUE_AMOUNT = fp('1000000') // 1,000,000 RTKN backed 1:1 by goodToken
@@ -119,23 +123,21 @@ describeP1('PoC: malicious RToken owner extracts staker RSR #slow', () => {
 
     // === Step 2: attacker builds the worthless backup collateral in advance ===
     evilToken = <ERC20Mock>await ERC20Factory.deploy('Evil Backup Token', 'EVIL')
-    evilFeed = <MockV3Aggregator>await AggFactory.deploy(8, bn('1e8')) // starts at $1.00
 
-    evilColl = <FiatCollateral>await FiatCollFactory.deploy({
-      priceTimeout: bn('604800'),
-      chainlinkFeed: evilFeed.address,
-      oracleError: fp('0.01'),
-      erc20: evilToken.address,
-      maxTradeVolume: fp('1e6'),
-      oracleTimeout: bn('86400'),
-      targetName: ethers.utils.formatBytes32String('USD'),
-      defaultThreshold: fp('0.05'),
-      delayUntilDefault: bn('86400'),
-    })
-    await evilColl.refresh()
-
-    // Register it now (passes `status() == SOUND` trivially -- it's never
-    // been moved off peg) and wire it in as the sole backup for USD target.
+    const EvilCollFactory: ContractFactory = await ethers.getContractFactory(
+      'EvilCollateral'
+    )
+    evilColl = <EvilCollateral>(
+      await EvilCollFactory.deploy(
+        evilToken.address,
+        ethers.utils.formatBytes32String('USD'),
+        fp('1e6')
+      )
+    )
+    // Starts SOUND, priced at a believable $1 -- set in the constructor.
+    // register() only requires status() == SOUND at this moment, which this
+    // trivially satisfies; nothing about the eventual $1000 self-quote is
+    // checked until the attacker chooses to set it, later, at its leisure.
     await assetRegistry.connect(owner).register(evilColl.address)
     await basketHandler
       .connect(owner)
@@ -174,9 +176,8 @@ describeP1('PoC: malicious RToken owner extracts staker RSR #slow', () => {
     // nextTradePair() computes, driving BackingManager to sell more RSR, and
     // (b) shrinks TradeLib's computed req.minBuyAmount, i.e. the real quantity
     // of (freely mintable) evilToken the attacker must hand over to win it.
-    await evilFeed.updateAnswer(bn('1000e8')) // claims $1000 / evilToken
-    await evilColl.refresh()
-    expect(await evilColl.status()).to.equal(CollateralStatus.SOUND)
+    await evilColl.setPrice(fp('1000'), fp('1000')) // self-reports $1000/evilToken
+    expect(await evilColl.status()).to.equal(CollateralStatus.SOUND) // unchanged -- no honesty check exists
 
     // Basket switches away from the defaulted collateral to the backup
     await basketHandler.refreshBasket()

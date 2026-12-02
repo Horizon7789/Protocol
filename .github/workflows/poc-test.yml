@@ -39,6 +39,8 @@ jobs:
         run: yarn hardhat test test/PoC-RSR-Extraction.test.ts
         env:
           NODE_OPTIONS: '--max-old-space-size=8192'
+          PROTO_IMPL: 1 # selects the P1 implementation; without this the
+                         # describeP1 guard in the PoC skips the whole suite
 
       # If the run fails on a step unrelated to the attack logic itself
       # (missing fixture export, a renamed helper, etc.), the compiled

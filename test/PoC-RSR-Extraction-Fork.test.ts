@@ -251,7 +251,7 @@ describe('[FORK] PoC: malicious RToken owner extracts staker RSR on mainnet fork
       attackerRsrGain: ethers.utils.formatUnits(attackerRsrGain, 18),
       stakerRsrLoss: ethers.utils.formatUnits(stakerRsrLoss, 18),
       evilTokenPaid: ethers.utils.formatUnits(amountIn, 18),
-      evilTokenExternalMarketValue: '0 (test token has no market/pool and is freely mintable)',
+      evilTokenExternalMarketValue: 'unpriced; no independent market or liquidity exists in this PoC',
       evilTokenProtocolQuote: '1000 USD per token (attacker-controlled mock quote)',
       rsrOraclePriceLow: ethers.utils.formatUnits(rsrPriceLow, 18),
       rsrOraclePriceHigh: ethers.utils.formatUnits(rsrPriceHigh, 18),

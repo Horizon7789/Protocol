@@ -231,6 +231,16 @@ describe('[FORK] PoC: malicious RToken owner extracts staker RSR on mainnet fork
 
     await goodToken.connect(owner).mint(owner.address, ISSUE_AMOUNT)
     await goodToken.connect(owner).approve(rToken.address, ISSUE_AMOUNT)
+
+    // BasketHandlerP1 enforces its configured warmupPeriod (60 seconds here)
+    // after transitioning from DISABLED to SOUND in refreshBasket(). The
+    // local fixture masks this because its warmup configuration differs.
+    // Wait for the real configured period before the first issuance.
+    await ethers.provider.send('evm_increaseTime', [61])
+    await ethers.provider.send('evm_mine', [])
+    expect(await basketHandler.status()).to.equal(CollateralStatus.SOUND)
+    expect(await basketHandler.isReady()).to.equal(true)
+
     await rToken.connect(owner).issue(ISSUE_AMOUNT)
   })
 
